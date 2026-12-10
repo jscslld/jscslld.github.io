@@ -29,15 +29,16 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: npm
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Build project
         run: npm run build
 
       - name: Archive build output
-        run: tar -czf site.tar.gz -C ./out .
+        run: tar -czf site.tar.gz -C ./dist .
 
       - name: Upload to remote server
         uses: appleboy/scp-action@v1
@@ -69,7 +70,7 @@ jobs:
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ./out
+          path: ./dist
 
       - name: Deploy to GitHub Pages
         id: deploy_pages
