@@ -1,9 +1,10 @@
 <script setup>
 import { computed, nextTick, onMounted, ref } from 'vue'
-import { ArrowLeft, ArrowRight, ArrowUp, CalendarDays, ChevronDown, CodeXml, GraduationCap, Images, Mail, Medal, Menu, Moon, Sun, X } from '@lucide/vue'
+import { ArrowLeft, ArrowRight, ArrowUp, ChevronDown, CodeXml, GalleryHorizontal, GraduationCap, LayoutGrid, ListFilter, Mail, Medal, Menu, Moon, Sun, X } from '@lucide/vue'
 import AuthorList from './components/AuthorList.vue'
 import LinkList from './components/LinkList.vue'
 import PhotoGallery from './components/PhotoGallery.vue'
+import CampusBuilding from './components/CampusBuilding.vue'
 import PublicationDetail from './components/PublicationDetail.vue'
 import previewThumbnails from './content/photo-preview.json'
 import photoGroups from './content/photos.generated.json'
@@ -34,14 +35,43 @@ const menuButton = ref(null)
 const allNews = ref(false)
 const recentNews = news.slice(0, 3)
 const visibleNews = computed(() => allNews.value ? news : recentNews)
-const photosByThumbnail = new Map(photoGroups.flatMap(group => group.photos.map(photo => [photo.thumb, photo])))
+const photosByThumbnail = new Map(photoGroups.flatMap(group => group.photos.map(photo =>
+  [photo.thumb, { ...photo, title: group.title, date: group.date }])))
 const photoPreview = [{ id: 'preview', photos: previewThumbnails.map(thumb => photosByThumbnail.get(thumb)).filter(Boolean) }]
 const galleryYears = ['All', ...new Set(photoGroups.map(group => group.date.slice(0, 4)))]
 const galleryYear = ref('All')
+const focusView = ref(isPhotoPage)
+const focusedId = ref(location.hash.slice(1))
+async function toggleView() {
+  if (!focusView.value) {
+    const current = visibleGroups.value.find(group =>
+      document.getElementById(group.id)?.getBoundingClientRect().bottom > 150)
+    focusedId.value = current?.id
+  }
+  focusView.value = !focusView.value
+  await nextTick()
+  if (focusView.value) window.scrollTo({ top: 0, behavior: 'instant' })
+  else document.getElementById(focusedId.value)?.scrollIntoView({ behavior: 'instant' })
+}
+function filterYear(year) {
+  galleryYear.value = year
+  focusedId.value = visibleGroups.value[0]?.id
+  history.replaceState(null, '', location.pathname + location.search)
+  window.scrollTo({ top: 0, behavior: 'instant' })
+}
 const visibleGroups = computed(() => galleryYear.value === 'All'
   ? photoGroups
   : photoGroups.filter(group => group.date.startsWith(galleryYear.value)))
-const photoCount = computed(() => visibleGroups.value.reduce((total, group) => total + group.photos.length, 0))
+function jumpToGroup(event) {
+  const id = event.target.value
+  event.target.value = ''
+  if (focusView.value) {
+    focusedId.value = id
+    return
+  }
+  if (location.hash === '#' + id) document.getElementById(id)?.scrollIntoView()
+  else location.hash = id
+}
 const selectedTopic = ref('all')
 const sortedPublications = [...publications].sort((a, b) => b.date.localeCompare(a.date))
 const publicationTopics = researchTopics.filter(topic => publications.some(paper => paper.topics.includes(topic.id)))
@@ -109,23 +139,37 @@ async function goToSection(event) {
   </header>
 
   <PublicationDetail v-if="paper" :paper="paper" />
-  <main v-else-if="isPhotoPage" id="main" class="wrap gallery-page">
+  <main v-else-if="isPhotoPage" id="main" class="wrap gallery-page" :class="{ 'album-open': focusView }">
     <h1 class="visually-hidden">Photos</h1>
     <div class="gallery-controls">
       <div class="gallery-filters" role="group" aria-label="Filter photos by year">
-        <CalendarDays class="gallery-filter-icon" :size="16" aria-hidden="true" />
         <button v-for="year in galleryYears" :key="year" type="button" :aria-pressed="year === galleryYear"
-          aria-controls="gallery-results" @click="galleryYear = year">{{ year === 'All' ? 'All years' : year }}</button>
+          aria-controls="gallery-results" @click="filterYear(year)">{{ year === 'All' ? 'All years' : year }}</button>
       </div>
-      <p class="gallery-count" role="status"><Images :size="15" aria-hidden="true" /> {{ visibleGroups.length }} {{ visibleGroups.length === 1 ? 'event' : 'events' }} · {{ photoCount }} {{ photoCount === 1 ? 'photo' : 'photos' }}</p>
+      <div class="album-tools">
+        <label class="event-jump">
+          <ListFilter :size="16" aria-hidden="true" />
+          <span>Events</span>
+          <ChevronDown :size="14" aria-hidden="true" />
+          <select aria-label="Jump to event" @change="jumpToGroup">
+            <option value="" disabled selected>Jump to event</option>
+            <option v-for="group in visibleGroups" :key="group.id" :value="group.id">{{ group.title }}</option>
+          </select>
+        </label>
+        <button class="icon-button" :aria-label="focusView ? 'View photo grid' : 'View one event at a time'"
+          :title="focusView ? 'Photo grid' : 'One event at a time'" @click="toggleView">
+          <LayoutGrid v-if="focusView" :size="18" /><GalleryHorizontal v-else :size="19" />
+        </button>
+      </div>
     </div>
     <div id="gallery-results" class="gallery-panel">
-      <PhotoGallery :groups="visibleGroups" album />
+      <PhotoGallery v-model:focused-id="focusedId" :groups="visibleGroups" :focus-view="focusView" album />
     </div>
   </main>
   <main v-else id="main">
     <section id="about" class="hero" tabindex="-1" aria-labelledby="name">
       <div class="wrap hero-inner">
+        <CampusBuilding />
         <div class="profile-media">
           <img class="profile-portrait" :src="'/' + profile.portrait" :alt="'Portrait of ' + profile.name" width="768" height="768" fetchpriority="high" />
           <div class="profile-links">
@@ -143,7 +187,7 @@ async function goToSection(event) {
             <p class="role">{{ profile.role }} · <a :href="profile.universityUrl">{{ profile.university }}</a></p>
           </div>
           <div class="bio">
-            <p>I’m currently pursuing a Ph.D. degree in {{ profile.program }} <a :href="profile.universityUrl">{{ profile.university }}</a>, advised by Prof. <a :href="profile.advisorUrl">{{ profile.advisor }}</a>.</p>
+            <p>I’m pursuing a Ph.D. in {{ profile.program }} under the supervision of Prof. <a :href="profile.advisorUrl">{{ profile.advisor }}</a>.</p>
             <p>{{ profile.research }}</p>
           </div>
         </div>
@@ -160,21 +204,22 @@ async function goToSection(event) {
         </div>
         <ul id="news-list" class="news-list">
           <li v-for="item in visibleNews" :key="item.date + item.title">
-            <div class="news-meta">
-              <time :datetime="item.date">{{ item.date.slice(0, 7).replace('-', '.') }}</time>
-              <span class="venue">{{ item.type }}</span>
-            </div>
+            <time :datetime="item.date">{{ item.date.slice(0, 7).replace('-', '.') }}</time>
             <p><a :href="item.url">{{ item.title }}</a>{{ item.detail }}</p>
           </li>
         </ul>
       </section>
 
       <section id="publications" class="section" tabindex="-1" aria-labelledby="publications-heading">
-        <div class="section-heading"><h2 id="publications-heading">Selected Publications</h2></div>
-        <div class="publication-filters" role="group" aria-label="Filter publications by research topic">
-          <button type="button" :aria-pressed="selectedTopic === 'all'" aria-controls="publication-results" @click="selectedTopic = 'all'">All topics</button>
-          <button v-for="topic in publicationTopics" :key="topic.id" type="button" :aria-pressed="selectedTopic === topic.id"
-            aria-controls="publication-results" @click="selectedTopic = topic.id">{{ topic.label }}</button>
+        <div class="section-heading">
+          <h2 id="publications-heading">Selected Publications</h2>
+          <div class="topic-picker">
+            <select v-model="selectedTopic" aria-label="Filter publications by research topic" aria-controls="publication-results">
+              <option value="all">All topics</option>
+              <option v-for="topic in publicationTopics" :key="topic.id" :value="topic.id">{{ topic.label }}</option>
+            </select>
+            <ChevronDown :size="15" aria-hidden="true" />
+          </div>
         </div>
         <p class="publication-legend"><span><sup>#</sup> Equal contribution.</span> <span><sup>*</sup> Corresponding author.</span></p>
         <div id="publication-results">
